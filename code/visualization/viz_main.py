@@ -32,8 +32,7 @@ opt = vbs_option()
 # ### ---------------------------------------------------------------------------
 # ### Figures for thesis manuscript
 
-# ## Figure 1 - experimental design
-# # TBD
+# ## Figure 1 - experimental design, done outside the plotting environment
 
 
 # ## Figure 2 - Letters representations in AlexNet

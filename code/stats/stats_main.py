@@ -115,9 +115,10 @@ stats_dissimilarity_scores(opt, 'cornet', 'LTBR', 'VBE', 'euclidean')
 ### ---------------------------------------------------------------------------
 ### Correlations between RDMs
 
-# TODO add description
+# Correlate distances between DNN matrices (between DNN trainings and scripts)
+# and then correlate the matrices with the linguistic model
 
-## AlexNet models 
+## Correlate distances between neural networks RDMs  
 
 stats_correlate_distances(opt, 
                           'model-alexnet_sub-all_training-LTBR_test-VBE_epoch-last_data-distances_average-categories_method-euclidean.pkl',
@@ -128,7 +129,7 @@ stats_correlate_distances(opt,
                           'model-cornet_sub-all_training-LT_test-VBE_epoch-last_data-distances_average-categories_method-euclidean.pkl')
 
 
-## CORnet models 
+## Correlate distances between RDMs and linguistic model  
 
 stats_correlate_model(opt, 
                       'model-cornet_sub-all_training-LTBR_test-VBE_epoch-last_data-distances_average-categories_method-euclidean.pkl',
@@ -138,6 +139,24 @@ stats_correlate_model(opt,
                       'model-alexnet_sub-all_training-LTBR_test-VBE_epoch-last_data-distances_average-categories_method-euclidean.pkl',
                       'model-alexnet_sub-all_training-LT_test-VBE_epoch-last_data-distances_average-categories_method-euclidean.pkl')
 
+
+
+### ---------------------------------------------------------------------------
+### Review: correlations between human and machine RDMs
+
+# Limited to compare human data from VBE (Visual Braille Experitse) project
+# and the current results for AlexNet and CORnet in the case of experts tested 
+# on Braille.
+# This analysis is limited because of lack of resources 
+
+# Since they come from a different dataset, the values of the fMRI RMDs are hard-coded 
+# in the function (sorry for bad scripting)
+
+## AlexNet and CORnet models
+stats_compare_experiments(opt, 
+                          'model-alexnet_sub-all_training-LTBR_test-VBE_epoch-last_data-distances_average-categories_method-euclidean.pkl',
+                          'model-cornet_sub-all_training-LTBR_test-VBE_epoch-last_data-distances_average-categories_method-euclidean.pkl',
+                          )
 
 
 

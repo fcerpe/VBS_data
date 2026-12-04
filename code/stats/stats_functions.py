@@ -699,8 +699,197 @@ def stats_correlate_model(opt, distances_experts, distances_controls):
     
     # Save results 
     results.to_csv(os.path.join(opt['dir']['results'], 'distances', savename), index = False)
+ 
     
+## Correlate output layer representations between expertise and script
+def stats_correlate_experiments(opt, distances_alexnet, distances_cornet):
+    """
+    Correlate the distance matrices of AlexNet instances, CORnet instances, and 
+    human participants from VBE, performing non-parametric stats (permutations). 
+    
+    Should get 'average-categories' as input for the DNN data.
+    
+    For simplicity, VBE data is hard-coded (maybe one day I''ll fix this)
+    
+    Parameters
+    ----------
+    opt (dict): output of vbs_option() containing the paths of the IODA folder 
+    
+    distances_alexnet (str): name of the distances to load, refering to the 
+                             expert group (categories-level)
+                            
+    distances_cornet (str): name of the distances to load, refering to the 
+                              control group (categories-level)
+    
+    Outputs
+    -------
+    None, but stats csv files are created in outputs/results/clustering
 
+    """
+
+    ## Load distances for alexnet
+    alexnets = load_extraction(os.path.join(opt['dir']['results'], 'distances', distances_alexnet))
+    
+    # Get filename information (bad code, I know)
+    fileinfo = distances_alexnet.split('_training')[0]
+    savename = f'{fileinfo}_test-VBE_epoch-last_data-distances_analysis-correlations-with-vbe.csv'
+    
+    # Extract groups and pairs to compare, to ease iterations 
+    matrices = {}
+    matrices['alx_br'] = {}
+    
+    last_layer = list(alexnets['sub-0']['LT'].keys())[-1]
+    for s in opt['subjects']:
+        matrices['alx_br'][f'sub-{s}'] = alexnets[f'sub-{s}']['BR'][last_layer]
+
+        
+    ## Load distances for cornet
+    cornets = load_extraction(os.path.join(opt['dir']['results'], 'distances', distances_cornet))
+    
+    # Extract groups and pairs to compare, to ease iterations 
+    matrices['cor_br'] = {}
+    
+    last_layer = list(cornets['sub-0']['LT'].keys())[-1]
+    
+    for s in opt['subjects']:
+        matrices['cor_br'][f'sub-{s}'] = cornets[f'sub-{s}']['BR'][last_layer]
+        
+
+    ## Load distances for human subjects
+    # Needs some data wrangling to transpose as the DNNs
+    # pathname /Users/cerpelloni/Documents/GitHub/PHD/VBS_data/inputs/datasets/decoding-pairwise_modality-within_group-all_space-IXI549Space_rois-expansion_nbvoxels-43.csv
+    distances_humans = pd.read_csv('../../inputs/datasets/decoding-pairwise_modality-within_group-all_space-IXI549Space_rois-expansion_nbvoxels-43.csv')
+    
+    # Claude suggestion to re-order decoding accuracies
+    distances_humans = distances_humans[distances_humans["decodingCondition"].str.startswith("b") &
+                                        distances_humans["decodingCondition"].str.match(r"b\w+_v_b\w+")]
+
+    # The 4 conditions involved, in the order you want the matrix indexed
+    conditions = ["brw", "bpw", "bnw", "bfs"]
+    
+    def build_matrix(sub_df, conditions):
+        n = len(conditions)
+        mat = np.zeros((n, n))
+        lookup = dict(zip(sub_df["decodingCondition"], sub_df["accuracy"]))
+        for i in range(n):
+            for j in range(i + 1, n):
+                key1 = f"{conditions[i]}_v_{conditions[j]}"
+                key2 = f"{conditions[j]}_v_{conditions[i]}"
+                val = lookup.get(key1, lookup.get(key2, np.nan))
+                mat[i, j] = val
+                mat[j, i] = val
+        return mat
+    
+    # Build one matrix per subject
+    human_mat = {}
+    for sub_id, sub_df in distances_humans.groupby("subID"):
+        human_mat[sub_id] = build_matrix(sub_df, conditions)
+        
+    # Rename subjects to sub-0 ... sub-5, in ascending order of original ID
+    sorted_ids = sorted(human_mat.keys())
+    human_mat = {f"sub-{i}": human_mat[orig_id] for i, orig_id in enumerate(sorted_ids)}
+
+    matrices['hum_br'] = human_mat
+    
+    
+    ## Define the comparisons to make
+    comparisons = [['alx_br', 'hum_br'], 
+                   ['cor_br', 'hum_br']]
+    
+    # Initialize results to store observed correlations and p values
+    results = []
+    
+    
+    ## Correlate distances, using permutations 
+    # Iterate through the comparisons
+    for c, comp in enumerate(comparisons):
+        
+        # Pick the conditions
+        g1name = comp[0]
+        g2name = comp[1]
+        
+        g1 = matrices[g1name]
+        g2 = matrices[g2name]
+        
+        # Init arrays for groups correlations and null distributions
+        s1g2corr = np.zeros([len(opt['subjects']), 1])
+        s2g1corr = np.zeros([6, 1])
+        
+        s1g2null = np.zeros([len(opt['subjects']), 10000])
+        s2g1null = np.zeros([6, 10000])
+        
+        # Compare each subject of group 1 against the average of group 2
+        for s1, sub1 in enumerate(g1.keys()):
+            
+            # Get subject matrix
+            s1mat = g1[sub1]
+            
+            # Concatenate the matrices to average
+            subs = list(g2.values())
+                
+            # Get average of group 2
+            g2mat = np.mean(subs, axis = 0)
+            
+            # Extract offdiagonal for both subject and group
+            s1tri = s1mat[np.tril_indices(s1mat.shape[0], k = -1)]
+            g2tri = g2mat[np.tril_indices(g2mat.shape[0], k = -1)]
+            
+            # Compute correlation and store it 
+            s1g2corr[s1] = np.array(pearsonr(s1tri, g2tri)[0])
+            
+            # Create null distribution
+            s1g2null[s1,:] = compute_permutations(s1tri, g2tri, 10000)
+            
+        # Compare each subject of group 1 against the average of group 2
+        for s2, sub2 in enumerate(g2.keys()):
+            
+            # Get subject matrix
+            s2mat = g2[sub2]
+            
+            # Concatenate the matrices to average
+            subs = list(g1.values())
+              
+            # Get group average from selected subjects
+            g1mat = np.mean(subs, axis = 0)
+            
+            # Extract offdiagonal for both subject and group
+            s2tri = s2mat[np.tril_indices(s2mat.shape[0], k = -1)]
+            g1tri = g1mat[np.tril_indices(g1mat.shape[0], k = -1)]
+            
+            print(s2tri)
+
+            # Compute correlation and store it 
+            s2g1corr[s2] = np.array(pearsonr(s2tri, g1tri)[0])
+            
+            # Create null distribution
+            s2g1null[s2,:] = compute_permutations(s2tri, g1tri, 10000)
+            
+        # Make grand averages of correlations and of null distributions
+        g1g2corr = np.mean([np.mean(s1g2corr), 
+                            np.mean(s2g1corr)])
+        g1g2null = np.mean([np.mean(s1g2null, axis = 0), 
+                            np.mean(s2g1null, axis = 0)], axis = 0)
+        
+        # Compute p-value
+        g1g2pval = np.sum(g1g2corr <= g1g2null) / len(g1g2null)
+    
+        # Add results to table
+        results.append({'group1': g1name,
+                        'group2': g2name,
+                        'correlation': g1g2corr,
+                        'pval_uncorr': g1g2pval})
+        
+    # Convert the results to a DataFrame
+    results = pd.DataFrame(results)
+    
+    # Correct p-values for False Detection Rate (FDR-corr)
+    _, corrected = fdrcorrection(results['pval_uncorr'], alpha = 0.05, method = 'indep')
+    results['pval_fdr'] = corrected
+
+    # Save results 
+    results.to_csv(os.path.join(opt['dir']['results'], 'distances', savename), index = False)
+    
+    
 ## Compute one value of dissimilarity for the whole layer
 def stats_dissimilarity_scores(opt, model_name, training, test, method):
     """
